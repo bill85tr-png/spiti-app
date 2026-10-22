@@ -275,8 +275,12 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--txt);disp
     </div>
     <div style="font-size:11px;color:var(--muted);margin-top:6px" id="d-nbg-sub">—</div>
   </div>
+  <div class="card" id="d-agr-card" style="display:none">
+  <div class="card-hdr">🤝 Συμφωνίες</div>
+  <div id="d-agr-list"></div>
+  </div>
   <div class="card">
-    <div class="card-hdr">Ανάλυση ανά Κατηγορία</div>
+  <div class="card-hdr">Ανάλυση ανά Κατηγορία</div>
     <div id="d-cats"></div>
   </div>
 </div>
@@ -416,6 +420,12 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--txt);disp
     <div style="display:flex;justify-content:space-between;align-items:center">
       <div><div class="set-lbl">🏦 Πηγές Δανείων</div><div class="set-sub" id="src-count-sub">—</div></div>
       <button class="btn btn-secondary" onclick="openSrcListModal()" style="padding:8px 14px;font-size:12px">Διαχείριση →</button>
+    </div>
+  </div>
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div><div class="set-lbl">🤝 Συμφωνίες (εργολάβοι)</div><div class="set-sub" id="agr-count-sub">—</div></div>
+      <button class="btn btn-secondary" onclick="openAgrListModal()" style="padding:8px 14px;font-size:12px">Διαχείριση →</button>
     </div>
   </div>
   <div class="card">
@@ -719,6 +729,43 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--txt);disp
   </div>
 </div>
 
+<!-- ══════════ MODAL: ΣΥΜΦΩΝΙΕΣ ══════════ -->
+<div class="overlay" id="agr-list-modal">
+  <div class="modal">
+    <div class="modal-hdr"><div class="modal-title">🤝 Συμφωνίες</div><div class="modal-close" onclick="closeModal('agr-list-modal')">✕</div></div>
+    <div class="set-sub" style="margin-bottom:10px;line-height:1.45">Γράψε το ποσό που συμφώνησες με έναν εργολάβο. Συνδέεται με την Ετικέτα των εξόδων του: το υπόλοιπο προστίθεται αυτόματα στα Μελλοντικά και στην εκτίμηση τελικού κόστους. Αν τα ίδια έργα υπάρχουν ήδη στα Μελλοντικά, μείωσέ τα για να μη μετρηθούν δύο φορές.</div>
+    <div id="agr-list" style="max-height:48vh;overflow-y:auto"></div>
+    <button class="btn btn-secondary" style="width:100%;margin-top:10px" onclick="openAddAgr()">+ Νέα συμφωνία</button>
+  </div>
+</div>
+<div class="overlay" id="agr-modal">
+  <div class="modal">
+    <div class="modal-hdr"><div class="modal-title" id="agr-modal-title">Νέα Συμφωνία</div><div class="modal-close" onclick="closeModal('agr-modal')">✕</div></div>
+    <input type="hidden" id="agr-edit-id">
+    <div class="form-group">
+      <label class="form-label">Ετικέτα *</label>
+      <input class="form-input" id="agr-tag" list="agr-tag-list" maxlength="40" autocomplete="off" placeholder="π.χ. Γκαργκάσουλας" oninput="agrLive()">
+      <datalist id="agr-tag-list"></datalist>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Συμφωνημένο ποσό (€) *</label>
+      <input class="form-input" id="agr-amount" type="number" step="0.01" inputmode="decimal" placeholder="0.00" oninput="agrLive()">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Σημείωση</label>
+      <input class="form-input" id="agr-note" placeholder="π.χ. 5-6 εργασίες, μία τιμή">
+    </div>
+    <div class="set-sub" id="agr-live" style="margin-bottom:12px;line-height:1.45"></div>
+    <div class="form-btns">
+      <button class="btn btn-secondary" onclick="closeModal('agr-modal')">Ακύρωση</button>
+      <button class="btn btn-primary" onclick="saveAgr()">💾 Αποθήκευση</button>
+    </div>
+    <div id="agr-delete-btn" style="margin-top:8px;display:none">
+      <button class="btn btn-danger" style="width:100%" onclick="deleteAgrFromModal()">🗑️ Διαγραφή Συμφωνίας</button>
+    </div>
+  </div>
+</div>
+
 <!-- ══════════ ΕΞΑΓΩΓΗ: PDF / JSON ══════════ -->
 <div class="overlay" id="exp-pdf-sheet">
   <div class="modal">
@@ -823,6 +870,7 @@ let DB = {
   ens: load('spiti_ens', DEFAULT_ENS),
   cats: load('spiti_cats', DEFAULT_CATS),
   loanSrc: load('spiti_lsrc', DEFAULT_LOAN_SOURCES),
+  agr: load('spiti_agr', []),
 };
 
 // ── Undo / Redo ──────────────────────────────
@@ -831,7 +879,7 @@ let undoStack = [];
 let redoStack = [];
 
 function snapshotDB() {
-  return JSON.parse(JSON.stringify({tl:DB.tl,dan:DB.dan,fut:DB.fut,ens:DB.ens,cats:DB.cats,loanSrc:DB.loanSrc,unusedLoan}));
+  return JSON.parse(JSON.stringify({tl:DB.tl,dan:DB.dan,fut:DB.fut,ens:DB.ens,cats:DB.cats,loanSrc:DB.loanSrc,agr:DB.agr,unusedLoan}));
 }
 function pushUndo() {
   undoStack.push(snapshotDB());
@@ -840,7 +888,7 @@ function pushUndo() {
   refreshUndoButtons();
 }
 function applySnapshot(snap) {
-  DB.tl=snap.tl; DB.dan=snap.dan; DB.fut=snap.fut; DB.ens=snap.ens||[]; DB.cats=snap.cats; DB.loanSrc=snap.loanSrc;
+  DB.tl=snap.tl; DB.dan=snap.dan; DB.fut=snap.fut; DB.ens=snap.ens||[]; DB.cats=snap.cats; DB.loanSrc=snap.loanSrc; DB.agr=snap.agr||[];
   if (snap.unusedLoan!==undefined) { unusedLoan=snap.unusedLoan; localStorage.setItem('spiti_unusedloan',unusedLoan); }
 }
 function undoAction() {
@@ -887,6 +935,7 @@ function saveAll(withUndo=true) {
   save('spiti_ens', DB.ens);
   save('spiti_cats', DB.cats);
   save('spiti_lsrc', DB.loanSrc);
+  save('spiti_agr', DB.agr);
 }
 
 function nextId(arr) { return arr.length ? Math.max(...arr.map(x=>x.id||0))+1 : 1; }
@@ -1037,6 +1086,7 @@ function renderDashboard() {
   const dates = DB.tl.filter(e=>e.date).map(e=>e.date).sort();
   const lastD = dates.length ? fmtDate(dates[dates.length-1]) : '—';
   document.getElementById('lastUpdate').textContent = 'Τελευταία: '+lastD+' · '+DB.tl.length+' εγγραφές';
+  renderAgrCard();
 }
 
 // ═══════════════════════════════════════════
@@ -1103,10 +1153,127 @@ let tlTagFilter = new Set();
 function escTag(t) { return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function allTags() {
   const seen = new Map();
+  entryTags().concat((DB.agr||[]).map(a=>a.tag)).forEach(t=>{ t=(t||'').trim(); if (t && !seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t); });
+  return [...seen.values()].sort((a,b)=>a.localeCompare(b,'el'));
+}
+function entryTags() {
+  const seen = new Map();
   DB.tl.forEach(e=>{ const t=(e.tag||'').trim(); if (t && !seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t); });
   return [...seen.values()].sort((a,b)=>a.localeCompare(b,'el'));
 }
 // Αν υπάρχει ήδη ετικέτα με άλλα κεφαλαία/πεζά (π.χ. «κλοπή» / «Κλοπή»), χρησιμοποιείται η υπάρχουσα γραφή
+
+// ═══════════════════════════════════════════
+//  ΣΥΜΦΩΝΗΜΕΝΑ ΠΟΣΑ (συμφωνίες με εργολάβους)
+//  Η συμφωνία συνδέεται με την Ετικέτα των εξόδων: πληρώθηκε = άθροισμα εξόδων με την ετικέτα.
+// ═══════════════════════════════════════════
+function agrRows() {
+  if (window.__agrFixed) return window.__agrFixed;
+  return (DB.agr||[]).map(ag=>{
+    const key = (ag.tag||'').trim().toLowerCase();
+    const paid = DB.tl.filter(e=>(e.tag||'').trim().toLowerCase()===key).reduce((s,e)=>s+(+e.cost||0),0);
+    const amount = +ag.amount||0;
+    return {ag, tag:(ag.tag||'').trim(), amount, paid, remain:Math.max(0,amount-paid), over:Math.max(0,paid-amount), pct: amount>0 ? Math.min(1,paid/amount) : 0};
+  });
+}
+function agrRemainTotal() { return agrRows().reduce((s,r)=>s+r.remain,0); }
+
+function renderAgrCard() {
+  const card = document.getElementById('d-agr-card'); if (!card) return;
+  const rows = agrRows();
+  card.style.display = rows.length ? '' : 'none';
+  document.getElementById('d-agr-list').innerHTML = rows.map(r=>`
+    <div class="prog-wrap" style="margin-bottom:12px">
+      <div class="prog-row"><span>${escTag(r.tag)}</span><span style="font-weight:600">${fmt(r.paid)} / ${fmt(r.amount)}</span></div>
+      <div class="prog-track"><div class="prog-fill" style="background:var(--orange-l);width:${(r.pct*100).toFixed(1)}%"></div></div>
+      <div style="font-size:11px;color:var(--muted);margin-top:4px">${r.over>0 ? '⚠️ Ξεπέρασες τη συμφωνία κατά '+fmt(r.over) : (r.pct*100).toFixed(0)+'% πληρωμένο · Υπόλοιπο: '+fmt(r.remain)}</div>
+    </div>`).join('');
+}
+function renderAgrList() {
+  const rows = agrRows();
+  document.getElementById('agr-list').innerHTML = rows.length ? rows.map(r=>`
+    <div class="row">
+      <div class="row-body">
+        <div class="row-title">🤝 ${escTag(r.tag)}</div>
+        <div class="row-sub"><span>Συμφωνημένο: ${fmt(r.amount)}</span></div>
+        <div class="row-sub"><span>Πληρώθηκαν: ${fmt(r.paid)}</span><span>${r.over>0 ? '⚠️ +'+fmt(r.over)+' πάνω από τη συμφωνία' : 'Υπόλοιπο: '+fmt(r.remain)}</span></div>
+        ${r.ag.note ? `<div class="row-sub"><span>${escTag(r.ag.note)}</span></div>` : ''}
+      </div>
+      <div class="row-actions"><div class="btn-icon" onclick="editAgr(${r.ag.id})" title="Επεξεργασία">✏️</div></div>
+    </div>`).join('') : '<div class="empty">Δεν υπάρχουν συμφωνίες ακόμα</div>';
+}
+function openAgrListModal() { renderAgrList(); document.getElementById('agr-list-modal').classList.add('on'); }
+function fillAgrTagList() {
+  const dl = document.getElementById('agr-tag-list');
+  if (dl) dl.innerHTML = allTags().map(t=>`<option value="${escTag(t)}"></option>`).join('');
+}
+function openAddAgr() {
+  document.getElementById('agr-edit-id').value = '';
+  document.getElementById('agr-modal-title').textContent = 'Νέα Συμφωνία';
+  document.getElementById('agr-tag').value = ''; document.getElementById('agr-tag').disabled = false;
+  document.getElementById('agr-amount').value = ''; document.getElementById('agr-note').value = '';
+  document.getElementById('agr-delete-btn').style.display = 'none';
+  fillAgrTagList(); agrLive();
+  document.getElementById('agr-modal').classList.add('on');
+}
+function editAgr(id) {
+  const ag = (DB.agr||[]).find(x=>x.id===id); if (!ag) return;
+  document.getElementById('agr-edit-id').value = id;
+  document.getElementById('agr-modal-title').textContent = 'Επεξεργασία Συμφωνίας';
+  document.getElementById('agr-tag').value = ag.tag; document.getElementById('agr-tag').disabled = true;
+  document.getElementById('agr-amount').value = ag.amount; document.getElementById('agr-note').value = ag.note||'';
+  document.getElementById('agr-delete-btn').style.display = 'block';
+  fillAgrTagList(); agrLive();
+  document.getElementById('agr-modal').classList.add('on');
+}
+function agrLive() {
+  const el = document.getElementById('agr-live'); if (!el) return;
+  const tag = (document.getElementById('agr-tag').value||'').trim().toLowerCase();
+  const amount = parseFloat(document.getElementById('agr-amount').value)||0;
+  if (!tag) { el.textContent = 'Διάλεξε ή γράψε την Ετικέτα που έχουν τα έξοδα του εργολάβου.'; return; }
+  const items = DB.tl.filter(e=>(e.tag||'').trim().toLowerCase()===tag);
+  const paid = items.reduce((s,e)=>s+(+e.cost||0),0);
+  el.textContent = items.length
+    ? 'Βρέθηκαν '+items.length+' έξοδα με αυτή την ετικέτα: '+fmt(paid)+(amount ? ' · Υπόλοιπο: '+fmt(Math.max(0,amount-paid)) : '')
+    : 'Κανένα έξοδο δεν έχει ακόμα αυτή την ετικέτα.';
+}
+function refreshAfterAgr() { renderAgrList(); renderSettings(); renderDashboard(); renderFuture(); }
+function saveAgr() {
+  const id = document.getElementById('agr-edit-id').value;
+  const tag = normalizeTag(document.getElementById('agr-tag').value);
+  const amount = parseFloat(document.getElementById('agr-amount').value)||0;
+  const note = document.getElementById('agr-note').value.trim();
+  if (!tag) { toast('⚠️ Συμπλήρωσε Ετικέτα'); return; }
+  if (!(amount > 0)) { toast('⚠️ Συμπλήρωσε Συμφωνημένο ποσό'); return; }
+  if (!id && (DB.agr||[]).some(a=>(a.tag||'').trim().toLowerCase()===tag.toLowerCase())) { toast('⚠️ Υπάρχει ήδη συμφωνία με αυτή την ετικέτα'); return; }
+  pushUndo();
+  if (id) { const i = DB.agr.findIndex(a=>a.id===+id); if (i>=0) DB.agr[i] = {...DB.agr[i], amount, note}; }
+  else DB.agr.push({id:nextId(DB.agr), tag, amount, note});
+  saveAll(false); closeModal('agr-modal'); refreshAfterAgr();
+  toast(id ? '✅ Συμφωνία ενημερώθηκε' : '✅ Συμφωνία προστέθηκε');
+  // Πρόταση: έξοδα χωρίς ετικέτα που έχουν το όνομα στην περιγραφή
+  if (!id) {
+    const has = DB.tl.some(e=>(e.tag||'').trim().toLowerCase()===tag.toLowerCase());
+    const cands = DB.tl.filter(e=>!(e.tag||'').trim() && (e.desc||'').toLowerCase().includes(tag.toLowerCase()));
+    if (!has && cands.length) {
+      const sum = cands.reduce((s,e)=>s+(+e.cost||0),0);
+      setTimeout(()=>showConfirm('🔖 Σύνδεση εξόδων', 'Βρέθηκαν '+cands.length+' έξοδα με «'+tag+'» στην περιγραφή (σύνολο '+fmt(sum)+'). Να πάρουν την ετικέτα «'+tag+'», ώστε να μετρηθούν ως πληρωμές της συμφωνίας;', ()=>{
+        pushUndo(); cands.forEach(e=>{ e.tag = tag; }); saveAll(false);
+        renderTimeline(); refreshAfterAgr(); toast('✅ Συνδέθηκαν '+cands.length+' έξοδα');
+      }, 'Ναι, πρόσθεσέ την', 'btn-primary'), 350);
+    } else if (!has) {
+      setTimeout(()=>toast('ℹ️ Πρόσθεσε την ετικέτα «'+tag+'» στα έξοδα του εργολάβου'), 1800);
+    }
+  }
+}
+function deleteAgrFromModal() {
+  const id = +document.getElementById('agr-edit-id').value;
+  const ag = (DB.agr||[]).find(a=>a.id===id); if (!ag) return;
+  showConfirm('Διαγραφή Συμφωνίας', 'Να διαγραφεί η συμφωνία «'+ag.tag+'»; Τα έξοδα και οι ετικέτες τους δεν διαγράφονται.', ()=>{
+    pushUndo(); DB.agr = DB.agr.filter(a=>a.id!==id); saveAll(false); closeModal('agr-modal'); refreshAfterAgr(); toast('🗑️ Η συμφωνία διαγράφηκε');
+  });
+}
+
 function normalizeTag(t) {
   t = (t||'').replace(/\s+/g,' ').trim();
   if (!t) return '';
@@ -1120,7 +1287,7 @@ function fillTagList() {
 function buildTLTagChips() {
   const wrap = document.getElementById('tl-tag-chips'), box = document.getElementById('tl-tag-wrap');
   if (!wrap || !box) return;
-  const tags = allTags();
+  const tags = entryTags();
   tlTagFilter.forEach(t=>{ if (!tags.includes(t)) tlTagFilter.delete(t); });
   box.style.display = tags.length ? 'block' : 'none';
   wrap.innerHTML = tags.map(t=>`<div class="chip${tlTagFilter.has(t)?' on':''}" onclick="toggleTLTag(decodeURIComponent('${encodeURIComponent(t)}'),this)">🔖 ${escTag(t)}</div>`).join('');
@@ -1592,16 +1759,29 @@ function renderFuture() {
   if (futFilter!=='all') list = list.filter(f=>f.status===futFilter);
   list.sort((a,b)=>(b.cost||0)-(a.cost||0));
 
-  const total = DB.fut.filter(f=>f.status!=='Ολοκληρώθηκε').reduce((s,f)=>s+(+f.cost||0),0);
-  const pending = DB.fut.filter(f=>f.status==='Εκκρεμεί').length;
+  const agrR = agrRows().filter(r=>r.remain>0);
+  const total = DB.fut.filter(f=>f.status!=='Ολοκληρώθηκε').reduce((s,f)=>s+(+f.cost||0),0) + agrR.reduce((s,r)=>s+r.remain,0);
+  const pending = DB.fut.filter(f=>f.status==='Εκκρεμεί').length + agrR.length;
   document.getElementById('fut-total').textContent = fmt(total);
   document.getElementById('fut-pending').textContent = pending;
 
-  if (!list.length) {
+  const agrHtml = (futFilter==='all'||futFilter==='Εκκρεμεί') ? agrR.map(r=>`
+    <div class="row">
+      <div class="row-dot" style="background:var(--orange-l)"></div>
+      <div class="row-body">
+        <div class="row-title">Υπόλοιπο συμφωνίας · ${escTag(r.tag)}</div>
+        <div class="row-sub"><span>🤝 Πληρώθηκαν ${fmt(r.paid)} από ${fmt(r.amount)}</span></div>
+      </div>
+      <div class="row-right">
+        <div class="row-amt" style="color:var(--orange-l)">${fmt(r.remain)}</div>
+        <div class="row-actions"><div class="btn-icon" onclick="editAgr(${r.ag.id})">✏️</div></div>
+      </div>
+    </div>`).join('') : '';
+  if (!list.length && !agrHtml) {
     document.getElementById('fut-list').innerHTML = '<div class="empty">Δεν βρέθηκαν εγγραφές</div>';
     return;
   }
-  document.getElementById('fut-list').innerHTML = list.map(f=>`
+  document.getElementById('fut-list').innerHTML = agrHtml + list.map(f=>`
     <div class="row">
       <div class="row-dot" style="background:${statusDot[f.status]||'#888'}"></div>
       <div class="row-body">
@@ -1857,6 +2037,8 @@ function renderSettings() {
   if (cc) cc.textContent = DB.cats.length + ' κατηγορίες';
   const sc = document.getElementById('src-count-sub');
   if (sc) sc.textContent = DB.loanSrc.length + ' πηγές';
+  const ac = document.getElementById('agr-count-sub');
+  if (ac) ac.textContent = (DB.agr||[]).length ? (DB.agr.length===1 ? '1 συμφωνία' : DB.agr.length + ' συμφωνίες') : 'Καμία ακόμα';
 }
 
 // ── Κατηγορίες modal ────────────────────────────
@@ -2026,9 +2208,29 @@ function tagSummary() {
     const c = +e.cost||0; r.n++; r.total += c; const k = e.cat||'—'; r.cats[k] = (r.cats[k]||0) + c;
     m.set(t, r);
   });
+    agrRows().forEach(r=>{
+    const k = r.tag.toLowerCase();
+    let row = [...m.values()].find(x=>x.tag.toLowerCase()===k);
+    if (!row) { row = {tag:r.tag, n:0, total:0, cats:{}}; m.set(r.tag, row); }
+    row.agr = r;
+  });
   return [...m.values()].sort((a,b)=>b.total-a.total);
 }
 function pdfTagTable(rows, total) {
+  if (rows.some(r=>r.agr)) {
+    const body = [[pdfH('Ετικέτα'), pdfH('Εγγρ.',1), pdfH('Πληρώθηκε',1), pdfH('Συμφωνημένο',1), pdfH('Υπόλοιπο',1), pdfH('Ανά κατηγορία')]];
+    rows.forEach((r,i)=>{
+      const f = i%2 ? PDFC.zebra : null;
+      const cats = Object.entries(r.cats).sort((a,b)=>b[1]-a[1]).map(([c,v])=>c+': '+fmt(v)).join('\n');
+      const a = r.agr;
+      body.push([pdfFill(pdfC(r.tag,{bold:true,color:PDF_TAGCOL}),f), pdfFill(pdfCR(String(r.n)),f), pdfFill(pdfCR(fmt(r.total)),f),
+        pdfFill(pdfCR(a ? fmt(a.amount) : '—'),f),
+        pdfFill(a ? (a.over>0 ? pdfCR('+'+fmt(a.over)+' πάνω',{color:PDFC.orange,fontSize:8}) : pdfCR(fmt(a.remain),{bold:true})) : pdfCR('—'),f),
+        pdfFill(pdfNote(cats),f)]);
+    });
+    return [{table:{headerRows:1, dontBreakRows:true, widths:['*',30,68,70,72,128], body}, layout:pdfLayout},
+            {text:'Υπόλοιπο = Συμφωνημένο − σύνολο πληρωμών με αυτή την ετικέτα (όλου του έργου). Προστίθεται στην εκτίμηση τελικού κόστους. Τα έξοδα με ετικέτα περιλαμβάνονται ήδη στο κόστος της κατηγορίας τους.', fontSize:7.5, color:PDFC.grey, margin:[0,3,0,0]}];
+  }
   const body = [[pdfH('Ετικέτα'), pdfH('Εγγραφές',1), pdfH('Κόστος',1), pdfH('% Συνόλου',1), pdfH('Ανά κατηγορία')]];
   rows.forEach((r,i)=>{
     const f = i%2 ? PDFC.zebra : null;
@@ -2182,19 +2384,19 @@ function pdfCategoryTable(R) {
   return {table:{headerRows:1, dontBreakRows:true, widths:['*',100,80,70], body}, layout:pdfLayout};
 }
 function pdfEstimate(R) {
-  const est = R.total + R.futTotal, p = est ? R.total/est : 0;
+  const est = R.total + R.futAll, p = est ? R.total/est : 0;
   return [
     {columns:[
       {width:140, stack:[{text:'Κόστος μέχρι σήμερα', fontSize:7.5, color:PDFC.grey}, {text:fmt(R.total), fontSize:13, bold:true, color:PDFC.green}]},
       {width:16, text:'+', fontSize:13, bold:true, margin:[0,10,0,0]},
-      {width:150, stack:[{text:'Εκκρεμή μελλοντικά έξοδα', fontSize:7.5, color:PDFC.grey}, {text:fmt(R.futTotal), fontSize:13, bold:true, color:PDFC.orange}]},
+      {width:150, stack:[{text:'Εκκρεμή μελλοντικά έξοδα', fontSize:7.5, color:PDFC.grey}, {text:fmt(R.futAll), fontSize:13, bold:true, color:PDFC.orange}]},
       {width:16, text:'=', fontSize:13, bold:true, margin:[0,10,0,0]},
       {width:'*', stack:[{text:'Εκτιμώμενο τελικό κόστος', fontSize:7.5, color:PDFC.grey}, {text:fmt(est), fontSize:15, bold:true}]}
     ], margin:[0,0,0,5]},
     {canvas:[{type:'rect', x:0, y:0, w:539, h:12, color:'#f6d9b0'}, {type:'rect', x:0, y:0, w:539*p, h:12, color:PDFC.green2}]},
     {columns:[{text:'Έχει δαπανηθεί '+pdfPct(p), fontSize:8, bold:true, color:PDFC.green},
               {text:'Εκκρεμεί '+pdfPct(1-p), fontSize:8, bold:true, color:'#6b3d00', alignment:'right'}], margin:[0,2,0,2]},
-    {text:'Η εκτίμηση βασίζεται στα εκκρεμή μελλοντικά έξοδα που έχουν καταχωρηθεί και δεν περιλαμβάνει τυχόν απρόβλεπτα.', fontSize:7.5, color:PDFC.grey}
+    {text:'Η εκτίμηση βασίζεται στα εκκρεμή μελλοντικά έξοδα που έχουν καταχωρηθεί'+(R.agrRemain>0 ? ' και στο υπόλοιπο των συμφωνιών ('+fmt(R.agrRemain)+')' : '')+' και δεν περιλαμβάνει τυχόν απρόβλεπτα.', fontSize:7.5, color:PDFC.grey}
   ];
 }
 function pdfTimelineTable(R, startCum, cumLabel) {
@@ -2244,12 +2446,15 @@ function pdfDanTable(items, withType) {
 }
 function pdfFutureTable(R) {
   const body = [[pdfH('Περιγραφή'), pdfH('Κατηγορία'), pdfH('Κόστος',1), pdfH('Κατάσταση')]];
+  agrRows().filter(r=>r.remain>0).forEach(r=>{
+    body.push([pdfC('Υπόλοιπο συμφωνίας · '+r.tag), pdfC('Συμφωνία'), pdfCR(fmt(r.remain)), pdfC('Εκκρεμεί')]);
+  });
   DB.fut.forEach((f,i)=>{
     const z = i%2 ? PDFC.zebra : null;
     body.push([pdfFill(pdfC(f.desc||''),z), pdfFill(pdfC(f.cat||'—'),z), pdfFill(pdfCR(fmt(+f.cost||0)),z), pdfFill(pdfC(f.status||'Εκκρεμεί'),z)]);
   });
   const T = PDFC.total;
-  body.push([{text:'Σύνολο εκκρεμών', colSpan:2, bold:true, fontSize:9, fillColor:T}, {}, pdfFill(pdfCR(fmt(R.futTotal),{bold:true}),T), {text:'', fillColor:T}]);
+  body.push([{text:'Σύνολο εκκρεμών', colSpan:2, bold:true, fontSize:9, fillColor:T}, {}, pdfFill(pdfCR(fmt(R.futAll),{bold:true}),T), {text:'', fillColor:T}]);
   return {table:{headerRows:1, dontBreakRows:true, widths:['*',140,76,62], body}, layout:pdfLayout};
 }
 function pdfBaseDoc(title, headerTitle, range, content) {
@@ -2292,10 +2497,12 @@ const PDF_SECTIONS = [
 // Εκτελεί την fn με προσωρινά φιλτραρισμένα DB.tl / DB.dan (η κατάσταση «χρησιμοποιήθηκε» των δανείων μένει υπολογισμένη στο σύνολο)
 function pdfWithDB(sub, usage, fn) {
   const bak = {tl:DB.tl, dan:DB.dan};
+  window.__agrFixed = null; const agr = agrRows();   // οι συμφωνίες υπολογίζονται πάντα με όλες τις πληρωμές του έργου
+  window.__agrFixed = agr;
   window.__loanUsageFixed = usage || null;
   DB.tl = sub.tl; DB.dan = sub.dan;
   try { return fn(); }
-  finally { DB.tl = bak.tl; DB.dan = bak.dan; window.__loanUsageFixed = null; }
+  finally { DB.tl = bak.tl; DB.dan = bak.dan; window.__loanUsageFixed = null; window.__agrFixed = null; }
 }
 function pdfNoEntries(txt) { return {text:txt, italics:true, color:PDFC.grey, margin:[0,2,0,4]}; }
 
@@ -2328,7 +2535,7 @@ function buildPdfDoc(opts) {
           ['Συνολικό κόστος κατασκευής',fmt(Rall.total)], ['Εκταμιευθέντα δάνεια',fmt(Rall.loanOut)],
           ['Υπόλοιπο δανείων',fmt(Rall.loanRem)], ['Καθαρά / ίδια κεφάλαια',fmt(Rall.own)],
           ['Έξοδα δανείων (πραγματικά)',fmt(Rall.loanExp)], ['Εγγυήσεις προς επιστροφή',fmt(Rall.held)],
-          ['Αχρησιμοποίητο δάνειο',fmt(Rall.unusedPool)], ['Μελλοντικά έξοδα (εκκρεμή)',fmt(Rall.futTotal)]
+          ['Αχρησιμοποίητο δάνειο',fmt(Rall.unusedPool)], ['Μελλοντικά έξοδα (εκκρεμή)',fmt(Rall.futAll)]
         ], 4),
         {text:'', margin:[0,6,0,0]}, ...pdfEstimate(Rall));
       placed = true;
@@ -2365,7 +2572,7 @@ function buildPdfDoc(opts) {
       placed = true;
     }
     if (on('fut')) {
-      content.push(pdfSec('Μελλοντικά Έξοδα', pb()), DB.fut.length ? pdfFutureTable(R) : pdfNoEntries('Δεν υπάρχουν μελλοντικά έξοδα.'));
+      content.push(pdfSec('Μελλοντικά Έξοδα', pb()), (DB.fut.length || agrRows().some(r=>r.remain>0)) ? pdfFutureTable(R) : pdfNoEntries('Δεν υπάρχουν μελλοντικά έξοδα.'));
       placed = true;
     }
     if (on('ens') && R.ens.length) {
@@ -2502,7 +2709,7 @@ function fillPdfSheet() {
   [['full','pdf_full'],['loans','pdf_loans'],['tag','pdf_tag'],['custom','pdf_custom']].forEach(([id,k])=>{
     const el = document.getElementById('exp-last-'+id); if (el) el.textContent = L[k] ? 'Τελευταία εξαγωγή: '+fmtLast(L[k]) : '';
   });
-  const tags = allTags(), sel = document.getElementById('exp-tag-sel');
+  const tags = entryTags(), sel = document.getElementById('exp-tag-sel');
   sel.innerHTML = '<option value="">Όλες οι ετικέτες</option>' + tags.map(t=>`<option value="${escTag(t)}">${escTag(t)}</option>`).join('');
   document.getElementById('exp-tag-ctl').style.display = tags.length ? 'flex' : 'none';
   document.getElementById('exp-tag-none').style.display = tags.length ? 'none' : 'block';
@@ -2577,6 +2784,7 @@ function exportJSON() {
     ens:     DB.ens,
     cats:    DB.cats,
     loanSrc: DB.loanSrc,
+  agr: DB.agr,
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], {type:'application/json'});
   const url  = URL.createObjectURL(blob);
@@ -2627,7 +2835,7 @@ function reportData() {
   const futOpen = DB.fut.filter(f=>f.status!=='Ολοκληρώθηκε');
   const ens = DB.tl.filter(e=>/ενσημ|ένσημ/i.test(e.desc||'')).sort((a,b)=>(a.date||'').localeCompare(b.date||''));
   return { total, loanOut, approved, loanRem:approved-loanOut, loanExp:danRealExp(), held:danHeldDeposit(),
-           own, unusedPool:Math.max(0,loanOut-used), futTotal:sum(futOpen,f=>f.cost), catRows, srcRows, ens };
+           own, unusedPool:Math.max(0,loanOut-used), futTotal:sum(futOpen,f=>f.cost), agrRemain:agrRemainTotal(), futAll:sum(futOpen,f=>f.cost)+agrRemainTotal(), catRows, srcRows, ens };
 }
 const refundLbl = e => e.refund==='pending'?'Εγγύηση — θα επιστραφεί':(e.refund==='done'?'Εγγύηση — επιστράφηκε':'');
 
@@ -2790,6 +2998,7 @@ function handleJSONImport(event) {
           if (data.ens)     DB.ens     = data.ens;
           if (data.cats)    DB.cats    = data.cats;
           if (data.loanSrc) DB.loanSrc = data.loanSrc;
+  DB.agr = data.agr || [];
           recalcUnusedLoan();
           saveAll(false);
           renderDashboard();
@@ -3136,8 +3345,8 @@ function confirmReset() {
     DB = {
       tl:[...DEFAULT_TL], dan:[...DEFAULT_DAN],
       fut:[...DEFAULT_FUT], ens:[...DEFAULT_ENS], cats:[...DEFAULT_CATS],
-      loanSrc:[...DEFAULT_LOAN_SOURCES]
-    };
+      loanSrc:[...DEFAULT_LOAN_SOURCES], agr:[]
+  };
     undoStack=[]; redoStack=[];
     saveAll(false); renderDashboard(); renderSettings();
     toast('♻️ Επαναφορά ολοκληρώθηκε');
@@ -3154,7 +3363,10 @@ document.querySelectorAll('.overlay').forEach(o=>{
 });
 
 let confirmCb = null;
-function showConfirm(title, msg, cb) {
+function showConfirm(title, msg, cb, okLabel, okClass) {
+  const _ok = document.getElementById('confirm-ok');
+  _ok.textContent = okLabel || 'Διαγραφή';
+  _ok.className = 'btn ' + (okClass || 'btn-danger');
   document.getElementById('confirm-title').textContent = title;
   document.getElementById('confirm-msg').textContent = msg;
   confirmCb = cb;
@@ -3176,7 +3388,7 @@ function toast(msg) {
 //  ΤΟΠΙΚΗ ΑΠΟΘΗΚΕΥΣΗ — εφεδρικό αντίγραφο (IndexedDB) + μόνιμη αποθήκευση
 //  Τα δεδομένα εμφανίζονται πάντα από τον browser, χωρίς σύνδεση Google.
 // ═══════════════════════════════════════════
-const LOCAL_KEYS = ['spiti_tl','spiti_dan','spiti_fut','spiti_ens','spiti_cats','spiti_lsrc'];
+const LOCAL_KEYS = ['spiti_tl','spiti_dan','spiti_fut','spiti_ens','spiti_cats','spiti_lsrc','spiti_agr'];
 function mirrorOpen() {
   return new Promise((res, rej) => {
     const r = indexedDB.open('spiti_mirror_db', 1);
@@ -3374,8 +3586,8 @@ function quickReconnect() {
 const BACKUP_PREV = BACKUP_FILENAME.replace('.json', '_prev.json');
 const PREV_ROTATE_MS = 30 * 60 * 1000; // το «προηγούμενο αντίγραφο» ανανεώνεται αν το κύριο αρχείο είναι παλαιότερο από 30'
 
-function dbSig(db) { return JSON.stringify([db.tl||[], db.dan||[], db.fut||[], db.ens||[], db.cats||[], db.loanSrc||[]]); }
-function localDBobj() { return {tl:DB.tl, dan:DB.dan, fut:DB.fut, ens:DB.ens, cats:DB.cats, loanSrc:DB.loanSrc}; }
+function dbSig(db) { return JSON.stringify([db.tl||[], db.dan||[], db.fut||[], db.ens||[], db.cats||[], db.loanSrc||[], db.agr||[]]); }
+function localDBobj() { return {tl:DB.tl, dan:DB.dan, fut:DB.fut, ens:DB.ens, cats:DB.cats, loanSrc:DB.loanSrc, agr:DB.agr}; }
 function fmtSyncTime(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -3383,7 +3595,7 @@ function fmtSyncTime(iso) {
 }
 function diffCounts(a, b) {
   let onlyA = 0, onlyB = 0;
-  ['tl','dan','fut','ens'].forEach(k=>{
+  ['tl','dan','fut','ens','agr'].forEach(k=>{
     const sa = new Set((a[k]||[]).map(x=>JSON.stringify(x))), sb = new Set((b[k]||[]).map(x=>JSON.stringify(x)));
     sa.forEach(x=>{ if (!sb.has(x)) onlyA++; });
     sb.forEach(x=>{ if (!sa.has(x)) onlyB++; });
@@ -3404,7 +3616,7 @@ function showSyncActionToast(msg, label, fn) {
   const old = document.getElementById('syncToast'); if (old) old.remove();
   const t = document.createElement('div');
   t.id = 'syncToast';
-  t.style.cssText = 'position:fixed;top:70px;left:50%;transform:translateX(-50%);background:#3dba6f;color:white;padding:8px 10px 8px 18px;border-radius:20px;font-size:13px;font-weight:600;z-index:99999;box-shadow:0 4px 12px rgba(0,0,0,.4);display:flex;align-items:center;gap:12px;width:max-content;max-width:92vw';
+  t.style.cssText = 'position:fixed;top:70px;left:3vw;right:3vw;transform:none;background:#3dba6f;color:white;padding:8px 10px 8px 18px;border-radius:20px;font-size:13px;font-weight:600;z-index:99999;box-shadow:0 4px 12px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:space-between;gap:12px';
   const span = document.createElement('span'); span.textContent = msg;
   const b = document.createElement('button');
   b.textContent = '↩ ' + label;
