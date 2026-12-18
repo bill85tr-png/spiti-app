@@ -1,0 +1,34 @@
+{
+  "name": "spiti-app",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-18",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/auth/*"
+    ]
+  },
+  "vars": {
+    "APP_ORIGIN": "https://spiti-app.bill85tr.workers.dev",
+    "GOOGLE_CLIENT_ID": "469191211621-enquuvkcpfu7v3m5dr6o5auaeop8fcrq.apps.googleusercontent.com"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SESSIONS",
+        "class_name": "DriveSession"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "drive-session-v1",
+      "new_sqlite_classes": [
+        "DriveSession"
+      ]
+    }
+  ]
+}
