@@ -5,6 +5,14 @@ const SESSION = "__Host-drive-session";
 const STATE = "__Host-drive-oauth";
 const SESSION_MS = 180 * 24 * 60 * 60 * 1000;
 const SCOPE = "https://www.googleapis.com/auth/drive.appdata";
+const DRIVE_SCOPE_ALIASES = new Set([SCOPE, "https://www.googleapis.com/auth/drive.appfolder"]);
+const OAUTH_ERRORS = new Set(["invalid_client", "invalid_grant", "invalid_scope", "unauthorized_client", "access_denied", "invalid_request", "unsupported_grant_type", "temporarily_unavailable", "server_error"]);
+const ERROR_CODES = new Set([
+  "GOOGLE_AUTH_DENIED", "STATE_COOKIE_MISSING", "STATE_INVALID", "STATE_EXPIRED", "CODE_MISSING",
+  "TOKEN_EXCHANGE_FAILED", "ACCESS_TOKEN_MISSING", "REFRESH_TOKEN_MISSING", "DRIVE_SCOPE_MISSING",
+  "USERINFO_FAILED", "USERINFO_INVALID", "SESSION_STORAGE_FAILED", "CALLBACK_FAILED",
+  ...Array.from(OAUTH_ERRORS, e => "TOKEN_" + e.toUpperCase())
+]);
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const COOKIE_FLAGS = "; Path=/; Secure; HttpOnly; SameSite=Lax";
 const noCache = {"Cache-Control":"no-store", "Pragma":"no-cache", "X-Content-Type-Options":"nosniff", "Referrer-Policy":"no-referrer"};
@@ -47,15 +55,25 @@ function safeRequest(req,origin) {
   const source = req.headers.get("Origin"), site = req.headers.get("Sec-Fetch-Site");
   return req.headers.get("X-App-Request")==="1" && (!source || source===origin) && (!site || site==="same-origin");
 }
-function failedLogin(env) {
-  return redirect(env.APP_ORIGIN+"/?auth_error=1",[expired(STATE)]);
+function failedLogin(env, reason="CALLBACK_FAILED") {
+  // Redirect away from the OAuth callback URL. Only a fixed, non-sensitive diagnostic code is visible.
+  const safe = ERROR_CODES.has(reason) ? reason : "CALLBACK_FAILED";
+  return redirect(env.APP_ORIGIN+"/auth/auth_error?reason="+safe,[expired(STATE)]);
 }
 export default {
   async fetch(req,env) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith("/auth/")) return env.ASSETS.fetch(req);
     if (url.origin !== env.APP_ORIGIN || !env.GOOGLE_CLIENT_SECRET) return json({error:"NOT_CONFIGURED"},503);
+    let callbackStage = "CALLBACK_FAILED";
     try {
+      if (url.pathname === "/auth/auth_error" && req.method==="GET") {
+        const requested = url.searchParams.get("reason");
+        const reason = ERROR_CODES.has(requested) ? requested : "CALLBACK_FAILED";
+        return new Response("Κόστος Σπιτιού — Σφάλμα σύνδεσης Google\n\nΚωδικός: "+reason+"\n\nΣτείλε μόνο αυτόν τον κωδικό.\nΔεν περιέχει μυστικά στοιχεία.\n\nΕπιστροφή εφαρμογής: "+env.APP_ORIGIN+"/", {
+          status:200, headers:{"Content-Type":"text/plain; charset=utf-8", ...noCache, "Content-Security-Policy":"default-src 'none'; frame-ancestors 'none'"}
+        });
+      }
       if (url.pathname === "/auth/login" && req.method==="GET") {
         const s = random(), verifier = random();
         const auth = new URL("https://accounts.google.com/o/oauth2/v2/auth");
@@ -70,23 +88,33 @@ export default {
       if (url.pathname === "/auth/callback" && req.method==="GET") {
         const [s,verifier,ts] = getCookie(req,STATE).split(".");
         const state = url.searchParams.get("state"), code = url.searchParams.get("code");
-        if (!validSession(s||"") || !validSession(verifier||"") || state!==s || !code ||
-            !Number.isFinite(Number(ts)) || Date.now()-Number(ts)>600000 || Number(ts)>Date.now() || url.searchParams.has("error")) return failedLogin(env);
+        if (url.searchParams.has("error")) return failedLogin(env,"GOOGLE_AUTH_DENIED");
+        if (!s || !verifier || !ts) return failedLogin(env,"STATE_COOKIE_MISSING");
+        if (!validSession(s) || !validSession(verifier) || state!==s) return failedLogin(env,"STATE_INVALID");
+        if (!Number.isFinite(Number(ts)) || Date.now()-Number(ts)>600000 || Number(ts)>Date.now()) return failedLogin(env,"STATE_EXPIRED");
+        if (!code) return failedLogin(env,"CODE_MISSING");
+        callbackStage = "TOKEN_EXCHANGE_FAILED";
         const t = await tokenRequest(env,{code,code_verifier:verifier,grant_type:"authorization_code",redirect_uri:env.APP_ORIGIN+"/auth/callback"});
-        if (!t.ok || !t.refresh_token || !t.access_token || !String(t.scope||"").split(/\s+/).includes(SCOPE)) return failedLogin(env);
+        if (!t.ok) return failedLogin(env,OAUTH_ERRORS.has(t.error) ? "TOKEN_"+t.error.toUpperCase() : callbackStage);
+        if (!t.access_token) return failedLogin(env,"ACCESS_TOKEN_MISSING");
+        if (!String(t.scope||"").split(/\s+/).some(scope=>DRIVE_SCOPE_ALIASES.has(scope))) return failedLogin(env,"DRIVE_SCOPE_MISSING");
+        if (!t.refresh_token) return failedLogin(env,"REFRESH_TOKEN_MISSING");
+        callbackStage = "USERINFO_FAILED";
         const info = await fetch("https://openidconnect.googleapis.com/v1/userinfo",{
           headers:{Authorization:"Bearer "+t.access_token},redirect:"error"
         });
-        if (!info.ok) return failedLogin(env);
+        if (!info.ok) return failedLogin(env,"USERINFO_FAILED");
+        callbackStage = "USERINFO_INVALID";
         const who = await info.json();
-        if (!who.sub || !who.email || !who.email_verified) return failedLogin(env);
+        if (!who.sub || !who.email || !who.email_verified) return failedLogin(env,"USERINFO_INVALID");
+        callbackStage = "SESSION_STORAGE_FAILED";
         const sid = random();
         const r = await asObject(env,sid).fetch("https://session.internal/init",{
           method:"POST",headers:{"Content-Type":"application/json"},
           body:JSON.stringify({refresh:t.refresh_token,access:t.access_token,accessExpiry:Date.now()+Number(t.expires_in||3600)*1000,
             email:String(who.email).replace(/[<>&"']/g,""),expiry:Date.now()+SESSION_MS})
         });
-        if (!r.ok) return failedLogin(env);
+        if (!r.ok) return failedLogin(env,"SESSION_STORAGE_FAILED");
         // Replace the previous local session, not the Google grant on other devices.
         const old = getCookie(req,SESSION);
         if (validSession(old)) await asObject(env,old).fetch("https://session.internal/logout",{method:"POST"}).catch(()=>{});
@@ -124,7 +152,7 @@ export default {
       return json({error:"NOT_FOUND"},404);
     } catch {
       // Do not leak OAuth credentials or Google response bodies in logs/errors.
-      if(url.pathname==="/auth/callback") return failedLogin(env);
+      if(url.pathname==="/auth/callback") return failedLogin(env,callbackStage);
       return json({error:"TEMPORARILY_UNAVAILABLE"},503);
     }
   }
